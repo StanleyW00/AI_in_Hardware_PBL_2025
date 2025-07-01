@@ -1,13 +1,29 @@
+import contextlib
+import io
+import os
 import queue
+import time
 
 import carla
 import random
 
+import cv2
+import numpy as np
+import ultralytics
 from carla import Rotation, Location, Transform
 from tqdm import tqdm
 
 # Run this in terminal first:
 # CarlaFolder/CarlaUE4.exe -quality-level=<Depends on your pc> -carla-rpc-port=2000 -RenderOffScreen
+
+time_str = time.strftime("%Y-%m-%d-%H-%M-%S", time.localtime())
+
+image_save_dir = f'carla_outputs/{time_str}/images'
+yolo_save_dir = f'carla_outputs/{time_str}/yolo'
+os.makedirs(image_save_dir, exist_ok=True)
+os.makedirs(yolo_save_dir, exist_ok=True)
+
+model = ultralytics.YOLO('yolo_data/yolov8n.pt')
 
 total_frames = 1000
 
@@ -24,10 +40,10 @@ tm_port = traffic_manager.get_port()
 
 settings = world.get_settings()
 settings.synchronous_mode = True
-settings.fixed_delta_seconds = 0.05
-settings.substepping = True
-settings.max_substep_delta_time = 0.01
-settings.max_substeps = 10
+# settings.fixed_delta_seconds = 0.1
+# settings.substepping = True
+# settings.max_substep_delta_time = 0.01
+# settings.max_substeps = 10
 world.apply_settings(settings)
 
 blueprint_library = world.get_blueprint_library()
@@ -59,12 +75,37 @@ image_queue = queue.Queue()
 camera.listen(image_queue.put)
 
 for _ in tqdm(range(total_frames), desc='Frames Generated:'):
-    world.tick()
-    try:
-        image = image_queue.get(timeout=0.01)
-        image.save_to_disk('output/%010d.png' % image.frame)
-    except queue.Empty:
-        continue
+    with contextlib.redirect_stdout(io.StringIO()):
+        world.tick()
+        try:
+            img = image_queue.get(timeout=0.05)
+            img.save_to_disk(f'{image_save_dir}/{img.frame:010d}.png')
+
+            height, width = img.height, img.width
+
+            image_rgba = np.array(img.raw_data).reshape((img.height, img.width, 4))
+            image = image_rgba[:, :, :3]
+
+            results = model.predict(image, conf=0.5)
+
+            detected_img_yolo = image.copy()
+            for result in results:
+                boxes = result.boxes
+                for box in boxes:
+                    # Get coordinates (xyxy), confidence and class
+                    x1, y1, x2, y2 = box.xyxy[0].cpu().numpy().astype(int)
+                    conf = float(box.conf[0])
+                    cls = int(box.cls[0])
+                    label = model.names[cls]  # class name from label index
+
+                    # Draw rectangle and label
+                    cv2.rectangle(detected_img_yolo, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                    cv2.putText(detected_img_yolo, f"{label} {conf:.2f}", (x1, y1 - 10),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+            cv2.imwrite(f'{yolo_save_dir}/{img.frame:010d}.png', detected_img_yolo)
+
+        except queue.Empty:
+            continue
 
 
 
