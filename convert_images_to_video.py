@@ -3,8 +3,8 @@ import os
 import cv2
 from tqdm import tqdm
 
-IMAGES_DIR = 'carla_outputs/2025-07-03-19-51-08/lane'
-VIDEO_OUT_PATH = 'carla_outputs/2025-07-03-19-51-08/video.mp4'
+IMAGES_DIR = 'carla_outputs/2025-07-04-15-32-59/lane'
+VIDEO_OUT_PATH = 'carla_outputs/2025-07-04-15-32-59/video.mp4'
 FPS = 10
 
 def join_images(image_dir: str, video_path: str, fps: int) -> None:
