@@ -3,8 +3,8 @@ import os
 import cv2
 from tqdm import tqdm
 
-IMAGES_DIR = 'carla_outputs/2025-07-04-15-32-59/lane'
-VIDEO_OUT_PATH = 'carla_outputs/2025-07-04-15-32-59/video.mp4'
+IMAGES_DIR = 'carla_outputs/2025-07-01-14-43-44/monodepth'
+VIDEO_OUT_PATH = 'carla_outputs/2025-07-01-14-43-44/video_depth.mp4'
 FPS = 10
 
 def join_images(image_dir: str, video_path: str, fps: int) -> None:
@@ -13,7 +13,7 @@ def join_images(image_dir: str, video_path: str, fps: int) -> None:
     frame = cv2.imread(os.path.join(image_dir, images[0]))
     height, width, layers = frame.shape
 
-    video = cv2.VideoWriter(video_path, cv2.VideoWriter_fourcc(*'MP4V'), fps, (width, height))
+    video = cv2.VideoWriter(video_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (width, height))
 
     for image in tqdm(images, desc='Frames processed'):
         video.write(cv2.imread(os.path.join(image_dir, image)))
