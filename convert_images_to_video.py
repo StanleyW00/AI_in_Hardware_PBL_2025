@@ -3,9 +3,9 @@ import os
 import cv2
 from tqdm import tqdm
 
-IMAGES_DIR = 'carla_outputs/2025-07-01-14-43-44/monodepth'
-VIDEO_OUT_PATH = 'carla_outputs/2025-07-01-14-43-44/video_depth.mp4'
-FPS = 10
+IMAGES_DIR = r'carla_outputs\pid_steering\2025-07-19-00-59-41\images'
+VIDEO_OUT_PATH = r'carla_outputs\pid_steering\2025-07-19-00-59-41\video.mp4'
+FPS = 20
 
 def join_images(image_dir: str, video_path: str, fps: int) -> None:
     images = [image for image in os.listdir(image_dir) if image.lower().endswith((".jpg", ".jpeg", ".png"))]
@@ -16,7 +16,7 @@ def join_images(image_dir: str, video_path: str, fps: int) -> None:
     video = cv2.VideoWriter(video_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (width, height))
 
     for image in tqdm(images, desc='Frames processed'):
-        video.write(cv2.imread(os.path.join(image_dir, image)))
+        video.write(cv2.imread(os.path.join(image_dir, image))[:, :, [2, 1, 0]])  # Swap green and blue channels
 
     video.release()
     cv2.destroyAllWindows()

@@ -41,14 +41,39 @@ def detect_image_with_loaded_yolo_model(img, model: YOLO):
 
     return detected_img_yolo
 
+def detect_image_boxes(img, model: YOLO):
+    results = model.predict(img, conf=0.5)
+    boxes = []
+    for result in results:
+        boxes.extend(result.boxes.xyxy.cpu().numpy())
+    return boxes
+
+def detect_image_yolo_raw(img, model: YOLO):
+    return model.predict(img, conf=0.5)
+    
+
 class YOLODetector:
     def __init__(self, model_path='../yolo_data/yolov8n.pt'):
         self.model = YOLO(model_path)
 
     def detect(self, img):
         return detect_image_with_loaded_yolo_model(img, self.model)
+    
+    def detect_boxes(self, img):
+        return detect_image_boxes(img, self.model)
+    
+    def detect_raw(self, img):
+        return detect_image_yolo_raw(img, self.model)
 
     def save_detection(self, img, save_path):
         detected_img_yolo = self.detect(img)
         cv2.imwrite(save_path, detected_img_yolo)
         return detected_img_yolo
+
+if __name__ == "__main__":
+    # Example usage
+    img = cv2.imread('images/example.jpg')
+    yolo_detector = YOLODetector('yolo_data/yolov8n.pt')
+    detected_result = yolo_detector.detect_raw(img)
+    for result in detected_result:
+        print(result.boxes)

@@ -18,11 +18,11 @@ from utils.convert_images import convert_rgb_camera_to_image
 CARLA_PATH = r"D:\Carla\CARLA_0.9.15\WindowsNoEditor\CarlaUE4.exe"
 
 P = 0.8  # Proportional gain
-I = 0.005  # Integral gain
+I = 0.01  # Integral gain
 D = 0.9  # Derivative gain
 
 class PIDThrottle:
-    def __init__(self, init_speed=0.0, target_speed=30.0, kp=0.5, ki=0.1, kd=0.05):
+    def __init__(self, init_speed=0.0, target_speed=30.0, kp=0.8, ki=0.01, kd=0.9):
         self.init_speed = init_speed
         self.target_speed = target_speed
         self.kp = kp
@@ -56,6 +56,7 @@ def show_camera_image_pygame(image):
     screen = pygame.display.get_surface()
     screen.blit(surface, (0, 0))
     pygame.display.flip()
+    return image_data
 
 def test_throttle_control():
     time_str = time.strftime("%Y-%m-%d-%H-%M-%S", time.localtime())
@@ -78,10 +79,19 @@ def test_throttle_control():
     vehicle.set_autopilot(False)  # Disable autopilot for manual control
     vehicle_control = VehicleControl()
     camera = carla_world.spawn_camera(vehicle)
+
+    curr_image = None
+    screen = pygame.display.get_surface()
+    
+    def _show_camera_image(image):
+        nonlocal curr_image, screen
+        image_data = convert_rgb_camera_to_image(image)
+        curr_image = image_data
+
     if not camera:
         print("Failed to spawn camera.")
         return
-    camera.listen(lambda image: show_camera_image_pygame(image))
+    camera.listen(lambda image: _show_camera_image(image))
     vehicle_control.throttle = 0.0  # Start with no throttle
     vehicle_speed_log = []
 
@@ -129,6 +139,11 @@ def test_throttle_control():
             throttle_controller.set_target_speed(5.0)
         elif j == 300:
             throttle_controller.set_target_speed(15.0)
+        
+        surface = pygame.surfarray.make_surface(curr_image.swapaxes(0, 1))
+        screen.blit(surface, (0, 0))
+        pygame.display.flip()
+        cv2.imwrite(os.path.join(log_dir, f'image_{j:04d}.jpg'), curr_image)
     
     with open(os.path.join(log_dir, f'p={p:.2f}_i={i:.2f}_d={d:.2f}.txt'), 'w') as f:
         for speed, throttle, brake in vehicle_speed_log:
@@ -154,7 +169,9 @@ if __name__ == "__main__":
 
     # Start CARLA as a subprocess (off-screen mode example)
     carla_process = subprocess.Popen(
-        [carla_path, "-RenderOffScreen", "-carla-port=2000"],
+        [carla_path, "-RenderOffScreen", "-carla-port=2000"
+        #  "-quality-level=<Depends on your pc>"
+         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE
     )
@@ -171,5 +188,6 @@ if __name__ == "__main__":
         carla_process.terminate()  # Windows
         proc_list = psutil.process_iter(['pid', 'name'])
         for proc in proc_list:
+            # Check your task manager for the exact name
             if proc.info['name'] == 'CarlaUE4-Win64-Shipping.exe':
                 proc.terminate()
