@@ -66,7 +66,7 @@ def send_control(vehicle, throttle, steer, brake,
 
 
 
-def main(fps_sim, mapid, weather_idx, showmap, model_type):
+def main(fps_sim, mapid, weather_idx, showmap, model_type, spawn_id):
     # Imports
     from lane_detection.openvino_lane_detector import OpenVINOLaneDetector
     from lane_detection.lane_detector import LaneDetector
@@ -84,6 +84,7 @@ def main(fps_sim, mapid, weather_idx, showmap, model_type):
     controller = PurePursuitPlusPID()
     cross_track_list = []
     fps_list = []
+    speed_list = []  # 添加这一行来存储速度
 
     try:
         CARLA_map = world.get_map()
@@ -92,8 +93,16 @@ def main(fps_sim, mapid, weather_idx, showmap, model_type):
         blueprint_library = world.get_blueprint_library()
         veh_bp = random.choice(blueprint_library.filter('vehicle.audi.tt'))
         veh_bp.set_attribute('color','64,81,181')
-        spawn_point = random.choice(CARLA_map.get_spawn_points())
-
+        
+        # 修改这部分代码，添加spawn_id的判断
+        spawn_points = CARLA_map.get_spawn_points()
+        if spawn_id >= 0 and spawn_id < len(spawn_points):
+            spawn_point = spawn_points[spawn_id]
+            print(f"Using specific spawn point {spawn_id}")
+        else:
+            spawn_point = random.choice(spawn_points)
+            print(f"Using random spawn point")
+        
         vehicle = world.spawn_actor(veh_bp, spawn_point)
         actor_list.append(vehicle)
 
@@ -163,15 +172,15 @@ def main(fps_sim, mapid, weather_idx, showmap, model_type):
                 else:
                     move_speed = 25
 
-                speed = np.linalg.norm( carla_vec_to_np_array(vehicle.get_velocity()))
+                speed = np.linalg.norm(carla_vec_to_np_array(vehicle.get_velocity()))
+                speed_list.append(speed)  # 添加这一行记录每一帧的速度
                 throttle, steer = controller.get_control(trajectory, speed, desired_speed=move_speed, dt=1./FPS)
                 send_control(vehicle, throttle, steer, 0)
 
                 fps = round(1.0 / snapshot.timestamp.delta_seconds)
 
                 dist = dist_point_linestring(np.array([0,0]), trajectory)
-
-                cross_track_error = int(dist)
+                cross_track_error = dist  # 移除int()函数，保留浮点值
                 max_error = max(max_error, cross_track_error)
                 if cross_track_error > 0:
                     cross_track_list.append(cross_track_error)
@@ -234,6 +243,7 @@ def main(fps_sim, mapid, weather_idx, showmap, model_type):
                 cv2.waitKey(1)
 
                 fps_list.append(clock.get_fps())
+                speed_list.append(speed)  # 添加这一行来存储速度
 
                 # Draw the display pygame.
                 draw_image(display, image_rgb)
@@ -247,10 +257,10 @@ def main(fps_sim, mapid, weather_idx, showmap, model_type):
                     font.render('     speed: {:.2f} km/h'.format(speed*3.6), True, (255, 255, 255)),
                     (8, 46))
                 display.blit(
-                    font.render('     cross track error: {:03d} m'.format(cross_track_error*100), True, (255, 255, 255)),
+                    font.render('     cross track error: {:.2f} m'.format(cross_track_error), True, (255, 255, 255)),
                     (8, 64))
                 display.blit(
-                    font.render('     max cross track error: {:03d} m'.format(max_error), True, (255, 255, 255)),
+                    font.render('     max cross track error: {:.2f} m'.format(max_error), True, (255, 255, 255)),
                     (8, 82))
 
                 pygame.display.flip()
@@ -261,21 +271,24 @@ def main(fps_sim, mapid, weather_idx, showmap, model_type):
         for actor in actor_list:
             actor.destroy()
         print('mean cross track error: ',np.mean(np.array(cross_track_list)))
+        print('mean speed: {:.2f} km/h'.format(np.mean(np.array(speed_list))*3.6))  # 转换为km/h
         print('mean fps: ',np.mean(np.array(fps_list)))
         pygame.quit()
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Runs Carla simulation with your control algorithm.')
-    parser.add_argument("--mapid", default = "4", help="Choose map from 1 to 5")
+    parser.add_argument("--mapid", default = "1", help="Choose map from 1 to 5")
     parser.add_argument("--fps", type=int, default=20, help="Setting FPS")
-    parser.add_argument("--weather", type=int, default=6, help="Check function find_weather in carla_util.py for mor information")
+    parser.add_argument("--weather", type=int, default=6, help="Check function cd in carla_util.py for mor information")
     parser.add_argument("--showmap", type=bool, default=False, help="Display Map")
     parser.add_argument("--model", default="openvino", help="Choose between OpenVINO model and PyTorch model")
+    parser.add_argument("--spawnid", type=int, default=-1, help="Spawn point ID (-1 for random)")
     args = parser.parse_args()
 
     try:
-        main(fps_sim = args.fps, mapid = args.mapid, weather_idx=args.weather, showmap=args.showmap, model_type=args.model)
+        main(fps_sim = args.fps, mapid = args.mapid, weather_idx=args.weather, 
+             showmap=args.showmap, model_type=args.model, spawn_id=args.spawnid)
 
     except KeyboardInterrupt:
         print('\nCancelled by user. Bye!')
