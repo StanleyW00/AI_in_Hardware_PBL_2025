@@ -3,6 +3,8 @@ import time
 import cv2
 import matplotlib
 from tqdm import tqdm
+
+from pid_controls import PIDThrottleTargetSpeed
 matplotlib.use('Agg')  # Use non-interactive backend for matplotlib
 from matplotlib import pyplot as plt
 import pygame
@@ -76,7 +78,7 @@ def test_throttle_control():
     carla_world.spawn_ego_vehicle()
     throttle_controller = PIDThrottle(init_speed=0.0, target_speed=5.0, kp=p, ki=i, kd=d)
     vehicle = carla_world.ego_vehicle
-    vehicle.set_autopilot(False)  # Disable autopilot for manual control
+    vehicle.set_autopilot(False)
     vehicle_control = VehicleControl()
     camera = carla_world.spawn_camera(vehicle)
 
@@ -92,13 +94,13 @@ def test_throttle_control():
         print("Failed to spawn camera.")
         return
     camera.listen(lambda image: _show_camera_image(image))
-    vehicle_control.throttle = 0.0  # Start with no throttle
+    vehicle_control.throttle = 0.0
     vehicle_speed_log = []
 
     for j in tqdm(range(500), desc="Frames processed"):
         pygame.event.pump()
         world.tick()
-        cv2.waitKey(1)  # Wait for a short time to allow image processing
+        cv2.waitKey(1)
         keys = pygame.key.get_pressed()
         current_speed = vehicle.get_velocity().length()
         throttle = 0.0
@@ -125,7 +127,6 @@ def test_throttle_control():
             vehicle_control.brake = 1.0
             brake = 1.0
         else:
-            # Use PID controller to adjust throttle based on current speed
             throttle = throttle_controller.compute_throttle(current_speed)
             vehicle_control.throttle = throttle
             brake = 0.0
@@ -160,6 +161,120 @@ def test_throttle_control():
     plt.savefig(os.path.join(log_dir, f'p={p:.2f}_i={i:.2f}_d={d:.2f}.png'))
     # carla_world.clean_up()
 
+def test_throttle_control_2():
+    time_str = time.strftime("%Y-%m-%d-%H-%M-%S", time.localtime())
+    log_dir = f'carla_outputs/week7_throttle/{time_str}'
+    os.makedirs(log_dir, exist_ok=True)
+    log_img_dir = os.path.join(log_dir, 'images')
+    os.makedirs(log_img_dir, exist_ok=True)
+
+    carla_world = CarlaWorld()
+    carla_world.clean_up()
+    world = carla_world.get_world()
+    map = world.get_map()
+    print(f"Current map: {map.name}")
+
+    up = 0.3
+    ui = 0.01
+    ud = 0.9
+    dp = 0.7
+    di = 0.01
+    dd = 0.9
+    print(f"Using PID parameters: up={up}, ui={ui}, ud={ud}, dp={dp}, di={di}, dd={dd}")
+    
+    carla_world.spawn_ego_vehicle()
+    throttle_controller = PIDThrottleTargetSpeed(init_speed=0.0, target_speed=10.0, up_p=up, up_i=ui, up_d=ud, down_p=dp, down_i=di, down_d=dd)
+    
+    vehicle = carla_world.ego_vehicle
+    vehicle.set_autopilot(False)
+    
+    camera = carla_world.spawn_camera(vehicle)
+    
+    if not camera:
+        print("Failed to spawn camera.")
+        return
+    
+    camera.listen(lambda image: show_camera_image_pygame(image))
+    
+    vehicle_control = VehicleControl()
+    
+    vehicle_speed_log = []
+    # steering_log = []
+    throttle_log = []
+    brake_log = []
+    curr_image = None
+    # screen = pygame.display.get_surface()
+
+    for j in tqdm(range(500), desc="Frames processed"):
+        pygame.event.pump()
+        world.tick()
+        cv2.waitKey(1)
+        keys = pygame.key.get_pressed()
+        current_speed = vehicle.get_velocity().length()
+        throttle = 0.0
+        brake = 0.0
+        
+        if keys[pygame.K_ESCAPE]:
+            break
+
+        if keys[pygame.K_LEFT]:
+            vehicle_control.steer = max(vehicle_control.steer - 0.1, -1.0)
+        elif keys[pygame.K_RIGHT]:
+            vehicle_control.steer = min(vehicle_control.steer + 0.1, 1.0)
+        else:
+            vehicle_control.steer = 0.0
+        
+        if keys[pygame.K_UP]:
+            vehicle_control.throttle = 1.0
+            throttle = 1.0
+            vehicle_control.brake = 0.0
+            brake = 0.0
+        elif keys[pygame.K_DOWN]:
+            vehicle_control.throttle = 0.0
+            throttle = 0.0
+            vehicle_control.brake = 1.0
+            brake = 1.0
+        else:
+            throttle = throttle_controller.compute_throttle(current_speed)
+            vehicle_control.throttle = throttle
+            brake = 0.0
+            vehicle_control.brake = brake
+
+        vehicle.apply_control(vehicle_control)
+        
+        vehicle_speed_log.append(current_speed)
+        throttle_log.append(throttle)
+        brake_log.append(brake)
+
+        if j == 100:
+            throttle_controller.set_target_speed(5.0)
+        elif j == 200:
+            throttle_controller.set_target_speed(10.0)
+        elif j == 300:
+            throttle_controller.set_target_speed(5.0)
+
+        # surface = pygame.surfarray.make_surface(curr_image.swapaxes(0, 1))
+        # screen.blit(surface, (0, 0))
+        # pygame.display.flip()
+        
+        # cv2.imwrite(os.path.join(log_img_dir, f'image_{j:04d}.jpg'), curr_image)
+    
+    with open(os.path.join(log_dir, f'p={up:.2f}_i={ui:.2f}_d={ud:.2f}_dp={dp:.2f}_di={di:.2f}_dd={dd:.2f}.txt'), 'w') as f:
+        for speed, throttle, brake in zip(vehicle_speed_log, throttle_log, brake_log):
+            f.write(f"{speed:.2f}, {throttle:.2f}, {brake:.2f}\n")
+    
+    plt.figure(figsize=(10, 5))
+    plt.plot(vehicle_speed_log, label='Speed (m/s)')
+    plt.plot(throttle_log, label='Throttle')
+    plt.plot(brake_log, label='Brake')
+    plt.xlabel('Time Step')
+    plt.ylabel('Value')
+    plt.title(f'up: {up}, ui: {ui}, ud: {ud}, dp: {dp}, di: {di}, dd: {dd}')
+    plt.legend()
+    plt.savefig(os.path.join(log_dir, f'p={up:.2f}_i={ui:.2f}_d={ud:.2f}_dp={dp:.2f}_di={di:.2f}_dd={dd:.2f}.png'))
+    plt.close()
+
+
 if __name__ == "__main__":
     # Path to your CARLA server executable
     if not os.path.exists(CARLA_PATH):
@@ -178,11 +293,11 @@ if __name__ == "__main__":
 
     try:
         # Wait for CARLA to start up
-        time.sleep(25)  # Adjust as needed
+        time.sleep(30)  # Adjust as needed
 
         pygame.init()
         pygame.display.set_mode((1280, 720))
-        test_throttle_control()
+        test_throttle_control_2()
         pygame.quit()
     finally:
         carla_process.terminate()  # Windows
