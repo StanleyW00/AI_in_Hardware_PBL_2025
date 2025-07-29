@@ -15,31 +15,46 @@ from utils.convert_images import convert_rgb_camera_to_image
 
 # Path to your CARLA server executable
 # Adjust this path according to your CARLA installation
-CARLA_PATH = r"D:\Carla\CARLA_0.9.15\WindowsNoEditor\CarlaUE4.exe"
+CARLA_PATH = r"C:\Users\wijay\Carla\CarlaUE4.exe"
 
 P = 0.8  # Proportional gain
 I = 0.01  # Integral gain
 D = 0.9  # Derivative gain
 
 class PIDThrottle:
-    def __init__(self, init_speed=0.0, target_speed=30.0, kp=0.8, ki=0.01, kd=0.9):
-        self.init_speed = init_speed
+    def __init__(self, target_speed, kp=0.6, ki=0.0, kd=0.25, throttle_ramp=0.04):
         self.target_speed = target_speed
         self.kp = kp
         self.ki = ki
         self.kd = kd
-        self.previous_error = 0.0
+        self.prev_error = 0.0
         self.integral = 0.0
-    
+        self.prev_throttle = 0.0
+        self.throttle_ramp = throttle_ramp  # max increase per frame
+
     def compute_throttle(self, current_speed):
         error = self.target_speed - current_speed
+
+        if current_speed < 1.0:
+            self.throttle_ramp = 0.08  # Allow fast takeoff
+        else:
+            self.throttle_ramp = 0.03  # Smoother adjustments at speed
+
         self.integral += error
-        derivative = error - self.previous_error
-        
-        throttle = self.kp * error + self.ki * self.integral + self.kd * derivative
-        throttle = max(0.0, min(throttle, 1.0))
-        self.previous_error = error
+        derivative = error - self.prev_error
+        raw_throttle = self.kp * error + self.ki * self.integral + self.kd * derivative
+        self.prev_error = error
+        raw_throttle = max(0.0, min(raw_throttle, 1.0))
+
+        # Apply rate limiting to smooth throttle
+        if raw_throttle > self.prev_throttle + self.throttle_ramp:
+            throttle = self.prev_throttle + self.throttle_ramp
+        else:
+            throttle = raw_throttle
+
+        self.prev_throttle = throttle
         return throttle
+
     
     def set_target_speed(self, target_speed):
         self.target_speed = target_speed
@@ -140,10 +155,11 @@ def test_throttle_control():
         elif j == 300:
             throttle_controller.set_target_speed(15.0)
         
-        surface = pygame.surfarray.make_surface(curr_image.swapaxes(0, 1))
-        screen.blit(surface, (0, 0))
-        pygame.display.flip()
-        cv2.imwrite(os.path.join(log_dir, f'image_{j:04d}.jpg'), curr_image)
+        if curr_image is not None:
+            surface = pygame.surfarray.make_surface(curr_image.swapaxes(0, 1))
+            screen.blit(surface, (0, 0))
+            pygame.display.flip()
+            cv2.imwrite(os.path.join(log_dir, f'image_{j:04d}.jpg'), curr_image)
     
     with open(os.path.join(log_dir, f'p={p:.2f}_i={i:.2f}_d={d:.2f}.txt'), 'w') as f:
         for speed, throttle, brake in vehicle_speed_log:

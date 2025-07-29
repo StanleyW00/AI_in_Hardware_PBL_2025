@@ -18,14 +18,14 @@ from vehicle_throttle import PIDThrottle
 
 # Path to your CARLA server executable
 # Adjust this path according to your CARLA installation
-CARLA_PATH = r"D:\Carla\CARLA_0.9.15\WindowsNoEditor\CarlaUE4.exe"
+CARLA_PATH = r"C:\Users\wijay\Carla\CarlaUE4.exe"
 
 P = 0.9  # Proportional gain
 I = 0.01  # Integral gain
 D = 0.9  # Derivative gain
 
 class VehicleFollowPIDSteering:
-    def __init__(self, kp=0.4, ki=0.0, kd=0.8):
+    def __init__(self, kp=0.4, ki=0.0, kd=0.2, throttle_ramp=0.02):
         self.curr_steering = 0.0
         self.kp = kp
         self.ki = ki
@@ -51,7 +51,7 @@ class VehicleFollowPIDSteering:
                     area = (x2 - x1) * (y2 - y1)
                     width = x2 - x1
                     # Adjust the threshold. Smaller means only cars closer to the center are considered
-                    if abs(center_x - 640) < 200:
+                    if abs(center_x - 640) < 200 and area > 3000:
                         vehicle_boxes.append((area, center_x, width, cx_diff))
 
         if not vehicle_boxes:
