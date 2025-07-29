@@ -32,15 +32,14 @@ class PIDThrottle:
         self.prev_error = 0.0
         self.integral = 0.0
         self.prev_throttle = 0.0
-        self.throttle_ramp = throttle_ramp  # max increase per frame
-
+        self.throttle_ramp = throttle_ramp  
     def compute_throttle(self, current_speed):
         error = self.target_speed - current_speed
 
         if current_speed < 1.0:
-            self.throttle_ramp = 0.08  # Allow fast takeoff
+            self.throttle_ramp = 0.08  
         else:
-            self.throttle_ramp = 0.03  # Smoother adjustments at speed
+            self.throttle_ramp = 0.03  
 
         self.integral += error
         derivative = error - self.prev_error
@@ -48,7 +47,6 @@ class PIDThrottle:
         self.prev_error = error
         raw_throttle = max(0.0, min(raw_throttle, 1.0))
 
-        # Apply rate limiting to smooth throttle
         if raw_throttle > self.prev_throttle + self.throttle_ramp:
             throttle = self.prev_throttle + self.throttle_ramp
         else:
