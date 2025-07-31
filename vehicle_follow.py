@@ -4,6 +4,8 @@ import time
 
 import cv2
 import matplotlib
+
+from pid_controls import PIDThrottleTargetSpeed
 matplotlib.use('Agg')  # Use non-interactive backend for matplotlib
 from matplotlib import pyplot as plt
 import psutil
@@ -18,14 +20,14 @@ from vehicle_throttle import PIDThrottle
 
 # Path to your CARLA server executable
 # Adjust this path according to your CARLA installation
-CARLA_PATH = r"C:\Users\wijay\Carla\CarlaUE4.exe"
+CARLA_PATH = r"D:\Carla\CARLA_0.9.15\WindowsNoEditor\CarlaUE4.exe"
 
 P = 0.9  # Proportional gain
 I = 0.01  # Integral gain
 D = 0.9  # Derivative gain
 
 class VehicleFollowPIDSteering:
-    def __init__(self, kp=0.4, ki=0.0, kd=0.2, throttle_ramp=0.02):
+    def __init__(self, kp=0.4, ki=0.0, kd=0.8, target_y=360, screen_width=1280, screen_height=720):
         self.curr_steering = 0.0
         self.kp = kp
         self.ki = ki
@@ -33,7 +35,11 @@ class VehicleFollowPIDSteering:
         self.previous_steering_error = 0.0
         self.previous_width = 0.0
         self.previous_center_x = None
+        self.previous_center_y = None
+        self.target_y = target_y
         self.integral = 0.0
+        self.screen_width = screen_width
+        self.screen_height = screen_height
     
     def compute_steering_and_brakes(self, yolo_results):
         if not yolo_results:
@@ -47,33 +53,34 @@ class VehicleFollowPIDSteering:
                 if class_name in vehicle_classes:
                     x1, y1, x2, y2 = box.xyxy[0].cpu().numpy().astype(int)
                     center_x = (x1 + x2) / 2
+                    center_y = (y1 + y2) / 2
                     cx_diff = abs(center_x - self.previous_center_x) if self.previous_center_x is not None else None
                     area = (x2 - x1) * (y2 - y1)
                     width = x2 - x1
                     # Adjust the threshold. Smaller means only cars closer to the center are considered
-                    if abs(center_x - 640) < 200 and area > 3000:
-                        vehicle_boxes.append((area, center_x, width, cx_diff))
+                    if abs(center_x - 640) < 200:
+                        vehicle_boxes.append((area, center_x, center_y, width, cx_diff))
 
         if not vehicle_boxes:
             return 0.0, 0.0, 0.0
         
         if self.previous_center_x is None:
             # Use the largest detected vehicle
-            _, target_cx, max_width, _ = max(vehicle_boxes, key=lambda x: x[0])
+            _, target_cx, target_cy, max_width, _,  = max(vehicle_boxes, key=lambda x: x[0])
         else:
             # Use the vehicle closest to the previous center_x
-            _, target_cx, max_width, _ = min(vehicle_boxes, key=lambda x: (x[-1]))
+            _, target_cx, target_cy, max_width, _ = min(vehicle_boxes, key=lambda x: (x[-1]))
 
-        error = (target_cx - 640) / 640
+        x_error = (target_cx - 640) / 640
         dist_error = max_width - self.previous_width
         self.previous_width = max_width
         self.previous_center_x = target_cx
         
         # PID control for steering (ki should be very small or 0 cuz there technically no target steering)
-        self.integral += error
-        derivative = error - self.previous_steering_error
-        steering = self.kp * error + self.ki * self.integral + self.kd * derivative
-        self.previous_steering_error = error
+        self.integral += x_error
+        derivative = x_error - self.previous_steering_error
+        steering = self.kp * x_error + self.ki * self.integral + self.kd * derivative
+        self.previous_steering_error = x_error
         steering = max(-1.0, min(1.0, steering))
 
         # Calculate brake and throttle based on distance error
@@ -122,7 +129,8 @@ def test_vehicle_follow_pid_steering():
     vehicle_in_front.set_autopilot(True, carla_world.traffic_manager.get_port())
 
     steering_controller = VehicleFollowPIDSteering(kp=P, ki=I, kd=D)
-    throttle_controller = PIDThrottle(target_speed=8.0) # For now I set a fixed target speed.
+    # throttle_controller = PIDThrottle(target_speed=8.0) # For now I set a fixed target speed.
+    throttle_controller = PIDThrottleTargetSpeed(init_speed=0.0, target_speed=8.0, up_p=0.8, up_i=0.01, up_d=0.9, down_p=1.0, down_i=0.01, down_d=1.0)
     vehicle_control = VehicleControl()
 
     camera = carla_world.spawn_camera(ego_vehicle)

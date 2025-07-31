@@ -17,7 +17,7 @@ from utils.convert_images import convert_rgb_camera_to_image
 
 # Path to your CARLA server executable
 # Adjust this path according to your CARLA installation
-CARLA_PATH = r"C:\Users\wijay\Carla\CarlaUE4.exe"
+CARLA_PATH = r"D:\Carla\CARLA_0.9.15\WindowsNoEditor\CarlaUE4.exe"
 
 P = 0.8  # Proportional gain
 I = 0.01  # Integral gain
@@ -89,7 +89,7 @@ def test_throttle_control():
     d = D
     print(f"Using PID parameters: P={p}, I={i}, D={d}")
     carla_world.spawn_ego_vehicle()
-    throttle_controller = PIDThrottle(init_speed=0.0, target_speed=5.0, kp=p, ki=i, kd=d)
+    throttle_controller = PIDThrottle(target_speed=5.0, kp=p, ki=i, kd=d)
     vehicle = carla_world.ego_vehicle
     vehicle.set_autopilot(False)
     vehicle_control = VehicleControl()
@@ -158,7 +158,7 @@ def test_throttle_control():
             surface = pygame.surfarray.make_surface(curr_image.swapaxes(0, 1))
             screen.blit(surface, (0, 0))
             pygame.display.flip()
-            cv2.imwrite(os.path.join(log_dir, f'image_{j:04d}.jpg'), curr_image)
+            # cv2.imwrite(os.path.join(log_dir, f'image_{j:04d}.jpg'), curr_image)
     
     with open(os.path.join(log_dir, f'p={p:.2f}_i={i:.2f}_d={d:.2f}.txt'), 'w') as f:
         for speed, throttle, brake in vehicle_speed_log:
@@ -177,10 +177,6 @@ def test_throttle_control():
 
 def test_throttle_control_2():
     time_str = time.strftime("%Y-%m-%d-%H-%M-%S", time.localtime())
-    log_dir = f'carla_outputs/week7_throttle/{time_str}'
-    os.makedirs(log_dir, exist_ok=True)
-    log_img_dir = os.path.join(log_dir, 'images')
-    os.makedirs(log_img_dir, exist_ok=True)
 
     carla_world = CarlaWorld()
     carla_world.clean_up()
@@ -188,16 +184,16 @@ def test_throttle_control_2():
     map = world.get_map()
     print(f"Current map: {map.name}")
 
-    up = 0.3
+    up = 0.8
     ui = 0.01
     ud = 0.9
-    dp = 0.7
+    dp = 1.0
     di = 0.01
-    dd = 0.9
+    dd = 1.0
     print(f"Using PID parameters: up={up}, ui={ui}, ud={ud}, dp={dp}, di={di}, dd={dd}")
     
     carla_world.spawn_ego_vehicle()
-    throttle_controller = PIDThrottleTargetSpeed(init_speed=0.0, target_speed=10.0, up_p=up, up_i=ui, up_d=ud, down_p=dp, down_i=di, down_d=dd)
+    throttle_controller = PIDThrottleTargetSpeed(init_speed=0.0, target_speed=15.0, up_p=up, up_i=ui, up_d=ud, down_p=dp, down_i=di, down_d=dd)
     
     vehicle = carla_world.ego_vehicle
     vehicle.set_autopilot(False)
@@ -213,80 +209,86 @@ def test_throttle_control_2():
     vehicle_control = VehicleControl()
     
     vehicle_speed_log = []
-    # steering_log = []
     throttle_log = []
     brake_log = []
-    curr_image = None
-    # screen = pygame.display.get_surface()
-
-    for j in tqdm(range(500), desc="Frames processed"):
-        pygame.event.pump()
-        world.tick()
-        cv2.waitKey(1)
-        keys = pygame.key.get_pressed()
-        current_speed = vehicle.get_velocity().length()
-        throttle = 0.0
-        brake = 0.0
-        
-        if keys[pygame.K_ESCAPE]:
-            break
-
-        if keys[pygame.K_LEFT]:
-            vehicle_control.steer = max(vehicle_control.steer - 0.1, -1.0)
-        elif keys[pygame.K_RIGHT]:
-            vehicle_control.steer = min(vehicle_control.steer + 0.1, 1.0)
-        else:
-            vehicle_control.steer = 0.0
-        
-        if keys[pygame.K_UP]:
-            vehicle_control.throttle = 1.0
-            throttle = 1.0
-            vehicle_control.brake = 0.0
-            brake = 0.0
-        elif keys[pygame.K_DOWN]:
-            vehicle_control.throttle = 0.0
+    try:
+        for j in tqdm(range(400), desc="Frames processed"):
+            pygame.event.get()
+            world.tick()
+            cv2.waitKey(1)
+            keys = pygame.key.get_pressed()
+            current_speed = vehicle.get_velocity().length()
             throttle = 0.0
-            vehicle_control.brake = 1.0
-            brake = 1.0
-        else:
-            throttle = throttle_controller.compute_throttle(current_speed)
-            vehicle_control.throttle = throttle
             brake = 0.0
-            vehicle_control.brake = brake
+            
+            if keys[pygame.K_ESCAPE]:
+                break
 
-        vehicle.apply_control(vehicle_control)
-        
-        vehicle_speed_log.append(current_speed)
-        throttle_log.append(throttle)
-        brake_log.append(brake)
+            if keys[pygame.K_LEFT] or keys[pygame.K_a]:
+                vehicle_control.steer = max(vehicle_control.steer - 0.05, -1.0)
+            elif keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+                vehicle_control.steer = min(vehicle_control.steer + 0.05, 1.0)
+            else:
+                vehicle_control.steer = 0.0
+            
+            if keys[pygame.K_UP] or keys[pygame.K_w]:
+                vehicle_control.throttle = 1.0
+                throttle = 1.0
+                vehicle_control.brake = 0.0
+                brake = 0.0
+            elif keys[pygame.K_DOWN] or keys[pygame.K_s]:
+                vehicle_control.throttle = 0.0
+                throttle = 0.0
+                vehicle_control.brake = 1.0
+                brake = 1.0
+            else:
+                throttle = throttle_controller.compute_throttle(current_speed)
+                vehicle_control.throttle = throttle
+                brake = 0.0
+                vehicle_control.brake = brake
 
-        if j == 100:
-            throttle_controller.set_target_speed(5.0)
-        elif j == 200:
-            throttle_controller.set_target_speed(10.0)
-        elif j == 300:
-            throttle_controller.set_target_speed(5.0)
+            vehicle.apply_control(vehicle_control)
+            
+            vehicle_speed_log.append(current_speed)
+            throttle_log.append(throttle)
+            brake_log.append(brake)
 
-        # surface = pygame.surfarray.make_surface(curr_image.swapaxes(0, 1))
-        # screen.blit(surface, (0, 0))
-        # pygame.display.flip()
-        
-        # cv2.imwrite(os.path.join(log_img_dir, f'image_{j:04d}.jpg'), curr_image)
-    
-    with open(os.path.join(log_dir, f'p={up:.2f}_i={ui:.2f}_d={ud:.2f}_dp={dp:.2f}_di={di:.2f}_dd={dd:.2f}.txt'), 'w') as f:
-        for speed, throttle, brake in zip(vehicle_speed_log, throttle_log, brake_log):
-            f.write(f"{speed:.2f}, {throttle:.2f}, {brake:.2f}\n")
-    
-    plt.figure(figsize=(10, 5))
-    plt.plot(vehicle_speed_log, label='Speed (m/s)')
-    plt.plot(throttle_log, label='Throttle')
-    plt.plot(brake_log, label='Brake')
-    plt.xlabel('Time Step')
-    plt.ylabel('Value')
-    plt.title(f'up: {up}, ui: {ui}, ud: {ud}, dp: {dp}, di: {di}, dd: {dd}')
-    plt.legend()
-    plt.savefig(os.path.join(log_dir, f'p={up:.2f}_i={ui:.2f}_d={ud:.2f}_dp={dp:.2f}_di={di:.2f}_dd={dd:.2f}.png'))
-    plt.close()
+            if j == 100:
+                throttle_controller.set_target_speed(10.0)
+            elif j == 200:
+                throttle_controller.set_target_speed(5.0)
+            elif j == 300:
+                throttle_controller.set_target_speed(10.0)
+            
+            # surface = pygame.surfarray.make_surface(curr_image.swapaxes(0, 1))
+            # screen.blit(surface, (0, 0))
+            # pygame.display.flip()
+            
+            # cv2.imwrite(os.path.join(log_img_dir, f'image_{j:04d}.jpg'), curr_image)
+    finally:
+        if vehicle_speed_log:
+            log_dir = f'carla_outputs/week8_throttle/{time_str}'
+            os.makedirs(log_dir, exist_ok=True)
+            log_img_dir = os.path.join(log_dir, 'images')
+            os.makedirs(log_img_dir, exist_ok=True)
+            
+            with open(os.path.join(log_dir, f'p={up:.2f}_i={ui:.2f}_d={ud:.2f}_dp={dp:.2f}_di={di:.2f}_dd={dd:.2f}.txt'), 'w') as f:
+                for speed, throttle, brake in zip(vehicle_speed_log, throttle_log, brake_log):
+                    f.write(f"{speed:.2f}, {throttle:.2f}, {brake:.2f}\n")
+            
+            plt.figure(figsize=(10, 5))
+            plt.plot(vehicle_speed_log, label='Speed (m/s)')
+            plt.plot(throttle_log, label='Throttle')
+            plt.plot(brake_log, label='Brake')
+            plt.xlabel('Time Step')
+            plt.ylabel('Value')
+            plt.title(f'up: {up}, ui: {ui}, ud: {ud}, dp: {dp}, di: {di}, dd: {dd}\n \
+                      integral threshold: {throttle_controller.integral_threshold}')
+            plt.legend()
+            plt.grid()
+            plt.tight_layout()
+            plt.savefig(os.path.join(log_dir, f'p={up:.2f}_i={ui:.2f}_d={ud:.2f}_dp={dp:.2f}_di={di:.2f}_dd={dd:.2f}.png'))
+            plt.close()
 
 
 if __name__ == "__main__":
@@ -298,7 +300,7 @@ if __name__ == "__main__":
 
     # Start CARLA as a subprocess (off-screen mode example)
     carla_process = subprocess.Popen(
-        [carla_path, "-RenderOffScreen", "-carla-port=2000"
+        [carla_path, "-RenderOffScreen", "-carla-port=2000", "-carla-map=Town12"
         #  "-quality-level=<Depends on your pc>"
          ],
         stdout=subprocess.PIPE,

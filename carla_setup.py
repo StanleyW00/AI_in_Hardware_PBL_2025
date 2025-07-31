@@ -4,10 +4,14 @@ import carla
 
 
 class CarlaWorld:
-    def __init__(self, map='Town10HD', carla_port=2000, tm_port=8000, weather=carla.WeatherParameters.WetCloudySunset):
+    def __init__(self, map=None, carla_port=2000, tm_port=8000, weather=carla.WeatherParameters.WetCloudySunset):
         self.client = carla.Client('localhost', carla_port)
         self.client.set_timeout(10.0)
-        self.world = self.client.get_world()
+        print(self.client.get_available_maps())
+        if map:
+            self.world = self.client.load_world(map)
+        else:
+            self.world = self.client.get_world()
         self.world.set_weather(weather)
         self.traffic_manager = self.client.get_trafficmanager(tm_port)
         self.traffic_manager.set_synchronous_mode(True)
